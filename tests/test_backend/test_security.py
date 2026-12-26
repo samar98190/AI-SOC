@@ -149,3 +149,22 @@ def test_spa_and_postgres_url_normalization(client, monkeypatch):
     api_404 = client.get("/api/does-not-exist")
     assert api_404.status_code == 404
     assert api_404.json()["detail"] == "Not Found"
+
+
+def test_owner_quick_login_requires_valid_owner_key(client, monkeypatch):
+    monkeypatch.setenv("OWNER_ACCESS_KEY", "OwnerSecretKey777!")
+
+    denied = client.post(
+        "/api/auth/owner-quick-login",
+        json={"owner_key": "WrongOwnerKey", "role": "SUPER_ADMIN"},
+    )
+    assert denied.status_code == 403
+
+    ok = client.post(
+        "/api/auth/owner-quick-login",
+        json={"owner_key": "OwnerSecretKey777!", "role": "SECURITY_ANALYST"},
+    )
+    assert ok.status_code == 200
+    data = ok.json()
+    assert data["user"]["role"] == "SECURITY_ANALYST"
+    assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {data['access_token']}"}).status_code == 200

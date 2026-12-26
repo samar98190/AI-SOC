@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hmac
 import os
+import secrets
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials
@@ -13,10 +15,11 @@ from sqlalchemy.orm import Session
 from backend.auth.authorization import bearer_scheme, get_current_user
 from backend.auth.rbac import Role
 from backend.auth.security_middleware import login_guard, validate_password_strength
-from backend.auth.tokens import decode_access_token, revoke_token
+from backend.auth.tokens import create_access_token, decode_access_token, revoke_token
 from backend.database.database import get_db
-from backend.database.models import Alert, User
+from backend.database.models import Alert, Organization, User
 from backend.database.schemas import LoginRequest, RegisterRequest, TokenResponse, UserOut
+from backend.services.organization_service import create_organization
 from backend.services.user_service import authenticate_user, register_user
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
@@ -32,6 +35,49 @@ class BootstrapAdminRequest(BaseModel):
     @classmethod
     def check_password(cls, v: str) -> str:
         return validate_password_strength(v)
+
+
+class OwnerQuickLoginRequest(BaseModel):
+    owner_key: str = Field(min_length=8, max_length=256)
+    role: Literal["SUPER_ADMIN", "ORGANIZATION_ADMIN", "SECURITY_ANALYST", "EMPLOYEE", "INDIVIDUAL_USER"]
+
+
+@router.post("/owner-quick-login", response_model=TokenResponse)
+def owner_quick_login(payload: OwnerQuickLoginRequest, request: Request, db: Session = Depends(get_db)):
+    """Allow ONLY the server owner (holding OWNER_ACCESS_KEY) to switch/login by role in 1 click."""
+    client_ip = request.client.host if request.client else "unknown"
+    login_guard.assert_not_locked(client_ip, "owner-quick-login")
+
+    expected_key = os.getenv("OWNER_ACCESS_KEY", "").strip()
+    if not expected_key or not hmac.compare_digest(payload.owner_key.strip(), expected_key):
+        login_guard.record_failure(client_ip, "owner-quick-login")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid owner access key")
+
+    login_guard.record_success(client_ip, "owner-quick-login")
+
+    user = db.query(User).filter(User.role == payload.role, User.is_active == True).first()  # noqa: E712
+    if user is None:
+        org_id = None
+        if payload.role in {Role.ORGANIZATION_ADMIN.value, Role.SECURITY_ANALYST.value, Role.EMPLOYEE.value}:
+            org = db.query(Organization).first()
+            if org is None:
+                org = create_organization(db, name="Acme Global Corp", slug="acme-corp")
+            org_id = org.id
+        random_pw = f"Owner!{secrets.token_hex(16)}A1"
+        user = register_user(
+            db=db,
+            email=f"owner.{payload.role.lower()}@aisoc.local",
+            full_name=f"Owner ({payload.role.replace('_', ' ').title()})",
+            password=random_pw,
+            role=payload.role,
+            organization_id=org_id,
+        )
+
+    token = create_access_token(
+        subject=str(user.id),
+        extra_claims={"role": user.role, "org_id": user.organization_id, "email": user.email},
+    )
+    return TokenResponse(access_token=token, user=UserOut.model_validate(user))
 
 
 @router.get("/bootstrap-status")

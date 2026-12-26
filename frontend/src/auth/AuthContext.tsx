@@ -7,6 +7,7 @@ interface AuthContextValue {
   loading: boolean;
   login: (email: string, password: string) => Promise<UserProfile>;
   register: (email: string, fullName: string, password: string, role?: string) => Promise<UserProfile>;
+  setSession: (token: string, user: UserProfile) => void;
   logout: () => void;
 }
 
@@ -43,6 +44,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return res.user;
   };
 
+  const setSession = (token: string, nextUser: UserProfile) => {
+    localStorage.setItem('aisoc_token', token);
+    setUser(nextUser);
+  };
+
   const logout = () => {
     api.post('/api/auth/logout', {}).catch(() => {});
     localStorage.removeItem('aisoc_token');
@@ -50,7 +56,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, register, setSession, logout }}>
       {children}
     </AuthContext.Provider>
   );

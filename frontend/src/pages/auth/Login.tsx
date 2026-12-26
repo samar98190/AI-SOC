@@ -2,23 +2,38 @@ import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
+  Building2,
+  Cpu,
   Eye,
   EyeOff,
   KeyRound,
   Lock,
   Mail,
+  ShieldAlert,
   ShieldCheck,
+  Unlock,
   User,
+  Zap,
 } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
 import { useTheme } from '../../theme/ThemeContext';
 import { api } from '../../services/api';
+import { UserProfile } from '../../services/auth';
 import { Alert } from '../../components/UI/Alert';
 import { ThemeSwitcher } from '../../components/common/ThemeSwitcher';
 import { Cyber3DScene } from '../../components/visuals/Cyber3DScene';
 
+const OWNER_KEY_STORAGE = 'aisoc_owner_vault_key';
+
+const OWNER_ROLE_SHORTCUTS = [
+  { role: 'SECURITY_ANALYST', label: 'SOC Analyst', scope: 'Enterprise SOC', icon: ShieldAlert },
+  { role: 'ORGANIZATION_ADMIN', label: 'Org Admin', scope: 'Tenant Admin', icon: Building2 },
+  { role: 'INDIVIDUAL_USER', label: 'Personal User', scope: 'Personal Guard', icon: User },
+  { role: 'SUPER_ADMIN', label: 'Super Admin', scope: 'Root Control', icon: Cpu },
+] as const;
+
 export const Login: React.FC = () => {
-  const { login } = useAuth();
+  const { login, setSession } = useAuth();
   const { theme } = useTheme();
   const navigate = useNavigate();
 
@@ -29,7 +44,12 @@ export const Login: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 50 });
 
-  // One-time secure admin bootstrap state (only active if DB has zero admins)
+  // Owner-only encrypted/local shortcut state (only works with valid OWNER_ACCESS_KEY on server)
+  const [savedOwnerKey, setSavedOwnerKey] = useState<string>(() => localStorage.getItem(OWNER_KEY_STORAGE) || '');
+  const [ownerPanelOpen, setOwnerPanelOpen] = useState<boolean>(() => Boolean(localStorage.getItem(OWNER_KEY_STORAGE)));
+  const [ownerKeyInput, setOwnerKeyInput] = useState('');
+  const [rememberOwnerKey, setRememberOwnerKey] = useState(true);
+
   const [needsBootstrap, setNeedsBootstrap] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
   const [adminName, setAdminName] = useState('');
@@ -71,19 +91,60 @@ export const Login: React.FC = () => {
     }
   };
 
+  const handleOwnerShortcut = async (role: string, keyOverride?: string) => {
+    const keyToUse = (keyOverride ?? savedOwnerKey).trim();
+    if (!keyToUse) return;
+    setError('');
+    setSubmitting(true);
+    try {
+      const res = await api.post<{ access_token: string; user: UserProfile }>('/api/auth/owner-quick-login', {
+        owner_key: keyToUse,
+        role,
+      });
+      if (rememberOwnerKey) {
+        localStorage.setItem(OWNER_KEY_STORAGE, keyToUse);
+        setSavedOwnerKey(keyToUse);
+      }
+      setSession(res.access_token, res.user);
+      const isPersonal = res.user.role === 'INDIVIDUAL_USER' || res.user.role === 'EMPLOYEE';
+      navigate(isPersonal ? '/personal' : '/enterprise');
+    } catch (err) {
+      // Clear bad saved key if rejected
+      localStorage.removeItem(OWNER_KEY_STORAGE);
+      setSavedOwnerKey('');
+      setError(err instanceof Error ? err.message : 'Invalid Owner Access Key');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleUnlockOwnerPanel = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ownerKeyInput.trim()) return;
+    // Verify key right away by signing into SUPER_ADMIN or unlocking shortcuts
+    await handleOwnerShortcut('SECURITY_ANALYST', ownerKeyInput.trim());
+  };
+
+  const lockOwnerShortcuts = () => {
+    localStorage.removeItem(OWNER_KEY_STORAGE);
+    setSavedOwnerKey('');
+    setOwnerKeyInput('');
+    setOwnerPanelOpen(false);
+  };
+
   const handleBootstrap = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setSubmitting(true);
     try {
-      const res = await api.post<{ access_token: string; user: { role: string } }>('/api/auth/bootstrap-admin', {
+      const res = await api.post<{ access_token: string; user: UserProfile }>('/api/auth/bootstrap-admin', {
         email: email.trim(),
         full_name: adminName.trim(),
         password,
         setup_key: setupKey.trim(),
       });
-      localStorage.setItem('aisoc_token', res.access_token);
-      window.location.href = '/enterprise';
+      setSession(res.access_token, res.user);
+      navigate('/enterprise');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Admin setup failed');
     } finally {
@@ -162,8 +223,8 @@ export const Login: React.FC = () => {
               <span className="ml-2 text-slate-400">ML + NLP</span>
             </div>
             <div className="soc-surface rounded-xl border px-3.5 py-2 backdrop-blur">
-              <span className="soc-accent-2-text font-bold">RBAC + Lockout</span>
-              <span className="ml-2 text-slate-400">Brute-Force Shield</span>
+              <span className="soc-accent-2-text font-bold">Owner-Locked Shortcuts</span>
+              <span className="ml-2 text-slate-400">Zero Public Passwords</span>
             </div>
             <div className="soc-surface rounded-xl border px-3.5 py-2 backdrop-blur">
               <span className="font-bold text-white">Chrome Extension</span>
@@ -172,7 +233,7 @@ export const Login: React.FC = () => {
           </div>
         </div>
 
-        {/* RIGHT: 3D-Tilting Glass Console (No public one-click login) */}
+        {/* RIGHT: 3D-Tilting Glass Console */}
         <div className="perspective-1200 lg:col-span-5">
           <div
             onMouseMove={handleCardMouseMove}
@@ -323,25 +384,124 @@ export const Login: React.FC = () => {
                 </form>
               )}
 
+              {/* Owner-Only 1-Click Role Shortcuts (Locked behind server OWNER_ACCESS_KEY) */}
+              {!setupOpen && ownerPanelOpen && (
+                <div className="mt-5 rounded-2xl border border-white/15 bg-black/40 p-3.5">
+                  {savedOwnerKey ? (
+                    <>
+                      <div className="mb-2.5 flex items-center justify-between text-xs">
+                        <span className="flex items-center gap-1.5 font-semibold text-emerald-300">
+                          <Zap className="h-3.5 w-3.5" />
+                          Owner Quick Access (Unlocked)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={lockOwnerShortcuts}
+                          className="cursor-pointer text-[11px] text-slate-400 hover:text-rose-300"
+                        >
+                          Lock
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        {OWNER_ROLE_SHORTCUTS.map((item) => {
+                          const Icon = item.icon;
+                          return (
+                            <button
+                              key={item.role}
+                              type="button"
+                              disabled={submitting}
+                              onClick={() => handleOwnerShortcut(item.role)}
+                              className="cursor-pointer rounded-xl border border-white/10 bg-white/5 p-2.5 text-left transition hover:-translate-y-0.5 hover:border-white/30"
+                            >
+                              <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                                <Icon className="soc-accent-text h-3.5 w-3.5" />
+                                <span>{item.label}</span>
+                              </div>
+                              <div className="mt-0.5 text-[10px] text-slate-400">{item.scope}</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  ) : (
+                    <form onSubmit={handleUnlockOwnerPanel} className="space-y-2.5">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="flex items-center gap-1.5 font-semibold text-slate-200">
+                          <Unlock className="soc-accent-text h-3.5 w-3.5" />
+                          Unlock Owner Shortcuts
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setOwnerPanelOpen(false)}
+                          className="cursor-pointer text-[11px] text-slate-400 hover:text-white"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                      <input
+                        type="password"
+                        required
+                        placeholder="Enter OWNER_ACCESS_KEY"
+                        value={ownerKeyInput}
+                        onChange={(e) => setOwnerKeyInput(e.target.value)}
+                        className="w-full rounded-xl border border-white/15 bg-black/55 px-3 py-2 text-xs text-white focus:outline-none"
+                      />
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                          <input
+                            type="checkbox"
+                            checked={rememberOwnerKey}
+                            onChange={(e) => setRememberOwnerKey(e.target.checked)}
+                          />
+                          Remember on this device
+                        </label>
+                        <button
+                          type="submit"
+                          disabled={submitting}
+                          className="soc-btn-primary cursor-pointer rounded-lg px-3 py-1.5 text-xs font-bold"
+                        >
+                          Unlock &amp; Enter
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+              )}
+
               <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4 text-xs text-slate-400">
                 <span>
                   New user?{' '}
                   <Link to="/register" className="soc-accent-text font-semibold hover:underline">
-                    Create personal account
+                    Create account
                   </Link>
                 </span>
-                {needsBootstrap && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setError('');
-                      setSetupOpen((v) => !v);
-                    }}
-                    className="soc-accent-2-text cursor-pointer font-semibold hover:underline"
-                  >
-                    {setupOpen ? 'Back to Sign In' : 'First-time Admin Setup'}
-                  </button>
-                )}
+                <div className="flex items-center gap-3">
+                  {!setupOpen && !ownerPanelOpen && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError('');
+                        setOwnerPanelOpen(true);
+                      }}
+                      className="flex cursor-pointer items-center gap-1 text-slate-400 hover:text-white"
+                    >
+                      <KeyRound className="h-3 w-3" />
+                      <span>Owner Key</span>
+                    </button>
+                  )}
+                  {needsBootstrap && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError('');
+                        setSetupOpen((v) => !v);
+                      }}
+                      className="soc-accent-2-text cursor-pointer font-semibold hover:underline"
+                    >
+                      {setupOpen ? 'Back to Sign In' : 'First-time Setup'}
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </div>
