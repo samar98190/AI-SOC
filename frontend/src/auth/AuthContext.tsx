@@ -6,6 +6,7 @@ interface AuthContextValue {
   user: UserProfile | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<UserProfile>;
+  ownerQuickLogin: (role: UserProfile['role'], ownerKey: string) => Promise<UserProfile>;
   register: (email: string, fullName: string, password: string, role?: string) => Promise<UserProfile>;
   setSession: (token: string, user: UserProfile) => void;
   logout: () => void;
@@ -37,6 +38,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return res.user;
   };
 
+  const ownerQuickLogin = async (role: UserProfile['role'], ownerKey: string) => {
+    const res = await authService.ownerQuickLogin(role, ownerKey);
+    localStorage.setItem('aisoc_token', res.access_token);
+    setUser(res.user);
+    return res.user;
+  };
+
   const register = async (email: string, fullName: string, password: string, role = 'INDIVIDUAL_USER') => {
     const res = await authService.register(email, fullName, password, role);
     localStorage.setItem('aisoc_token', res.access_token);
@@ -56,7 +64,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, setSession, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, ownerQuickLogin, register, setSession, logout }}>
       {children}
     </AuthContext.Provider>
   );

@@ -3,6 +3,7 @@ const LOCAL_API_BASE = "http://127.0.0.1:8000";
 const API_BASE = LIVE_API_BASE;
 
 let currentConsoleUrl = `${LIVE_API_BASE}/enterprise/incidents`;
+let selectedQuickRole = null;
 
 const authView = document.getElementById("auth-view");
 const mainView = document.getElementById("main-view");
@@ -155,21 +156,35 @@ async function syncState() {
   }
 }
 
-async function performLogin(email, password) {
+async function performLogin(email, secret) {
   authError.classList.add("hidden");
   const apiInput = document.getElementById("api-base-input");
   const apiBaseVal = normalizeApiBase(apiInput?.value);
   if (apiInput) apiInput.value = apiBaseVal;
   await chrome.storage.local.set({ aisoc_api_base: apiBaseVal });
 
-  const resp = await sendBgMessage({ type: "AISOC_LOGIN", email, password, apiBase: apiBaseVal });
+  const payload = selectedQuickRole
+    ? { type: "AISOC_OWNER_QUICK_LOGIN", role: selectedQuickRole, ownerKey: secret, apiBase: apiBaseVal }
+    : { type: "AISOC_LOGIN", email, password: secret, apiBase: apiBaseVal };
+  const resp = await sendBgMessage(payload);
   if (!resp?.ok) {
     authError.textContent = resp?.error || `Cannot reach AI-SOC backend (${apiBaseVal})`;
     authError.classList.remove("hidden");
     return;
   }
+  selectedQuickRole = null;
+  const passInput = document.getElementById("login-password");
+  if (passInput) passInput.placeholder = "Password";
   await syncState();
 }
+
+document.getElementById("login-email")?.addEventListener("input", () => {
+  if (selectedQuickRole) {
+    selectedQuickRole = null;
+    const passInput = document.getElementById("login-password");
+    if (passInput) passInput.placeholder = "Password";
+  }
+});
 
 document.getElementById("preset-live-btn")?.addEventListener("click", async () => {
   const apiInput = document.getElementById("api-base-input");
@@ -186,12 +201,14 @@ document.getElementById("preset-local-btn")?.addEventListener("click", async () 
 document.querySelectorAll(".demo-login-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     const email = btn.dataset.email || "";
+    selectedQuickRole = btn.dataset.role || null;
     const emailInput = document.getElementById("login-email");
     const passInput = document.getElementById("login-password");
     authError.classList.add("hidden");
     if (emailInput) emailInput.value = email;
     if (passInput) {
       passInput.value = "";
+      passInput.placeholder = "Enter Access Key";
       passInput.focus();
     }
   });

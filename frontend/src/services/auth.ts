@@ -19,6 +19,8 @@ export interface AuthResponse {
 export const authService = {
   login: (email: string, password: string) =>
     api.post<AuthResponse>('/api/auth/login', { email, password }),
+  ownerQuickLogin: (role: UserProfile['role'], owner_key: string) =>
+    api.post<AuthResponse>('/api/auth/owner-quick-login', { role, owner_key }),
   register: (email: string, full_name: string, password: string, role = 'INDIVIDUAL_USER') =>
     api.post<AuthResponse>('/api/auth/register', { email, full_name, password, role }),
   me: () => api.get<UserProfile>('/api/auth/me'),

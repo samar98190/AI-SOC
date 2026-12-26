@@ -89,7 +89,7 @@ async function apiCall(path, options = {}) {
   }
   clearTimeout(timer);
 
-  if (resp.status === 401 && path !== "/api/auth/login") {
+  if (resp.status === 401 && path !== "/api/auth/login" && path !== "/api/auth/owner-quick-login") {
     await clearAuth();
     throw new Error("Session expired. Please sign in again.");
   }
@@ -346,6 +346,19 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const res = await apiCall("/api/auth/login", {
           method: "POST",
           body: JSON.stringify({ email: msg.email, password: msg.password }),
+        });
+        await chrome.storage.local.set({
+          aisoc_token: res.access_token,
+          aisoc_user: res.user,
+        });
+        sendResponse({ ok: true, user: res.user, isEnterprise: isEnterpriseRole(res.user) });
+      } else if (msg.type === "AISOC_OWNER_QUICK_LOGIN") {
+        if (msg.apiBase) {
+          await chrome.storage.local.set({ aisoc_api_base: normalizeApiBase(msg.apiBase) });
+        }
+        const res = await apiCall("/api/auth/owner-quick-login", {
+          method: "POST",
+          body: JSON.stringify({ role: msg.role, owner_key: msg.ownerKey }),
         });
         await chrome.storage.local.set({
           aisoc_token: res.access_token,
