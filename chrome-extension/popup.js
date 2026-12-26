@@ -1,4 +1,8 @@
-const API_BASE = "http://127.0.0.1:8000";
+const LIVE_API_BASE = "https://ai-soc-platform-0w25.onrender.com";
+const LOCAL_API_BASE = "http://127.0.0.1:8000";
+const API_BASE = LIVE_API_BASE;
+
+let currentConsoleUrl = `${LIVE_API_BASE}/enterprise/incidents`;
 
 const authView = document.getElementById("auth-view");
 const mainView = document.getElementById("main-view");
@@ -8,6 +12,19 @@ const userNameEl = document.getElementById("user-name");
 const modeCaptionEl = document.getElementById("mode-caption");
 const scanStatus = document.getElementById("scan-status");
 const resultBox = document.getElementById("result-box");
+
+function normalizeApiBase(raw) {
+  let val = String(raw || "").trim();
+  if (!val) return API_BASE;
+  if (!/^https?:\/\//i.test(val)) {
+    val = /^(localhost|127\.0\.0\.1)/i.test(val) ? `http://${val}` : `https://${val}`;
+  }
+  try {
+    return new URL(val).origin;
+  } catch {
+    return API_BASE;
+  }
+}
 
 function sendBgMessage(payload) {
   return new Promise((resolve) => {
@@ -25,7 +42,8 @@ function esc(str) {
   return String(str ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 function badgeCls(classification) {
@@ -60,6 +78,7 @@ function renderResult(data) {
   const mitre = data.mitre_attck || {};
   const ti = data.threat_intel || {};
   const dom = ti.domain_info || (ti.domains && ti.domains[0]) || null;
+  const socConsoleUrl = data.console_url || currentConsoleUrl;
 
   resultBox.innerHTML = `
     <div class="res-header">
@@ -74,7 +93,7 @@ function renderResult(data) {
     ${data.hashes?.sha256 ? `<div class="detail-block"><div class="detail-title">Static Malware Telemetry</div><div>Type: ${esc(data.detected_type || data.extension)} • Entropy: ${esc(data.entropy)} • YARA: ${(data.yara_matches || []).length}</div><div class="mono">SHA256: ${esc(data.hashes.sha256)}</div></div>` : ""}
     <div class="row-gap" style="margin-top:8px;">
       <button id="popup-escalate-btn" class="btn btn-primary" style="flex:1;">Escalate to SOC</button>
-      <a class="btn btn-secondary" style="flex:1;text-align:center;text-decoration:none;" href="http://localhost:5173/enterprise/incidents" target="_blank">SOC Console</a>
+      <a class="btn btn-secondary" style="flex:1;text-align:center;text-decoration:none;" href="${esc(socConsoleUrl)}" target="_blank" rel="noopener">SOC Console</a>
     </div>
   `;
 
@@ -103,6 +122,9 @@ async function syncState() {
   const apiInput = document.getElementById("api-base-input");
   if (apiInput && state?.apiBase) {
     apiInput.value = state.apiBase;
+  }
+  if (state?.consoleUrl) {
+    currentConsoleUrl = state.consoleUrl;
   }
   if (!state?.token || !state.user) {
     authView.classList.remove("hidden");
@@ -135,18 +157,41 @@ async function syncState() {
 
 async function performLogin(email, password) {
   authError.classList.add("hidden");
-  const apiBaseVal = document.getElementById("api-base-input")?.value.trim().replace(/\/+$/, "");
-  if (apiBaseVal) {
-    await chrome.storage.local.set({ aisoc_api_base: apiBaseVal });
-  }
-  const resp = await sendBgMessage({ type: "AISOC_LOGIN", email, password });
+  const apiInput = document.getElementById("api-base-input");
+  const apiBaseVal = normalizeApiBase(apiInput?.value);
+  if (apiInput) apiInput.value = apiBaseVal;
+  await chrome.storage.local.set({ aisoc_api_base: apiBaseVal });
+
+  const resp = await sendBgMessage({ type: "AISOC_LOGIN", email, password, apiBase: apiBaseVal });
   if (!resp?.ok) {
-    authError.textContent = resp?.error || `Cannot reach AI-SOC backend (${apiBaseVal || API_BASE})`;
+    authError.textContent = resp?.error || `Cannot reach AI-SOC backend (${apiBaseVal})`;
     authError.classList.remove("hidden");
     return;
   }
   await syncState();
 }
+
+document.getElementById("preset-live-btn")?.addEventListener("click", async () => {
+  const apiInput = document.getElementById("api-base-input");
+  if (apiInput) apiInput.value = LIVE_API_BASE;
+  await chrome.storage.local.set({ aisoc_api_base: LIVE_API_BASE });
+});
+
+document.getElementById("preset-local-btn")?.addEventListener("click", async () => {
+  const apiInput = document.getElementById("api-base-input");
+  if (apiInput) apiInput.value = LOCAL_API_BASE;
+  await chrome.storage.local.set({ aisoc_api_base: LOCAL_API_BASE });
+});
+
+document.querySelectorAll(".demo-login-btn").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const email = btn.dataset.email || "";
+    const pass = btn.dataset.pass || "";
+    document.getElementById("login-email").value = email;
+    document.getElementById("login-password").value = pass;
+    await performLogin(email, pass);
+  });
+});
 
 document.getElementById("login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -194,7 +239,8 @@ document.getElementById("test-sample-url-btn").addEventListener("click", async (
   const sampleUrl = "http://secure-login-example.xyz/verify/account";
   document.getElementById("url-input").value = sampleUrl;
   scanStatus.textContent = "Analyzing sample phishing URL...";
-  const resp = await sendBgMessage({ type: "AISOC_INSPECT_URL", url: sampleUrl });
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const resp = await sendBgMessage({ type: "AISOC_INSPECT_URL", url: sampleUrl, tabId: tab?.id });
   scanStatus.textContent = resp?.ok ? "Scan complete." : resp?.error || "Error";
   if (resp?.ok) renderResult(resp.result);
 });
@@ -203,7 +249,8 @@ document.getElementById("scan-url-btn").addEventListener("click", async () => {
   const url = document.getElementById("url-input").value.trim();
   if (!url) return;
   scanStatus.textContent = "Analyzing URL...";
-  const resp = await sendBgMessage({ type: "AISOC_INSPECT_URL", url });
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const resp = await sendBgMessage({ type: "AISOC_INSPECT_URL", url, tabId: tab?.id });
   scanStatus.textContent = resp?.ok ? "Scan complete." : resp?.error || "Error";
   if (resp?.ok) renderResult(resp.result);
 });
@@ -211,7 +258,7 @@ document.getElementById("scan-url-btn").addEventListener("click", async () => {
 async function uploadAndScanFile(file) {
   scanStatus.textContent = `Scanning ${file.name}...`;
   const data = await chrome.storage.local.get(["aisoc_token", "aisoc_api_base"]);
-  const baseUrl = data.aisoc_api_base || API_BASE;
+  const baseUrl = normalizeApiBase(data.aisoc_api_base || API_BASE);
   if (!data.aisoc_token) {
     scanStatus.textContent = "Please sign in first.";
     return;
@@ -226,9 +273,11 @@ async function uploadAndScanFile(file) {
     });
     const res = await resp.json();
     if (!resp.ok) throw new Error(res.detail || "Scan failed");
-    await chrome.storage.local.set({ aisoc_last_scan: res });
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const bgSync = await sendBgMessage({ type: "AISOC_SET_LAST_SCAN", result: res, tabId: tab?.id });
+    const finalRes = bgSync?.ok ? bgSync.result : res;
     scanStatus.textContent = "Static file scan complete.";
-    renderResult(res);
+    renderResult(finalRes);
   } catch (err) {
     scanStatus.textContent = err.message;
   }
@@ -258,16 +307,15 @@ document.getElementById("scan-open-gmail-btn").addEventListener("click", async (
     scanStatus.textContent = "Open mail.google.com in the active tab, or click Test Phishing.";
     return;
   }
-  chrome.tabs.sendMessage(tab.id, { type: "AISOC_EXTRACT_GMAIL" }, async (extResp) => {
-    if (chrome.runtime.lastError || !extResp?.ok || !extResp.email) {
-      scanStatus.textContent = "Refresh Gmail once and open an email thread first.";
-      return;
-    }
-    scanStatus.textContent = "Analyzing open Gmail thread...";
-    const resp = await sendBgMessage({ type: "AISOC_INSPECT_GMAIL", payload: extResp.email, tabId: tab.id });
-    scanStatus.textContent = resp?.ok ? "Gmail analysis complete." : resp?.error || "Error";
-    if (resp?.ok) renderResult(resp.result);
-  });
+  const extResp = await sendBgMessage({ type: "AISOC_EXTRACT_GMAIL_TAB", tabId: tab.id, tabUrl: tab.url });
+  if (!extResp?.ok || !extResp.email) {
+    scanStatus.textContent = extResp?.error || "Open an email thread in Gmail first.";
+    return;
+  }
+  scanStatus.textContent = "Analyzing open Gmail thread...";
+  const resp = await sendBgMessage({ type: "AISOC_INSPECT_GMAIL", payload: extResp.email, tabId: tab.id });
+  scanStatus.textContent = resp?.ok ? "Gmail analysis complete." : resp?.error || "Error";
+  if (resp?.ok) renderResult(resp.result);
 });
 
 document.getElementById("test-sample-gmail-btn").addEventListener("click", async () => {
@@ -278,7 +326,8 @@ document.getElementById("test-sample-gmail-btn").addEventListener("click", async
   document.getElementById("gmail-subject").value = subject;
   document.getElementById("gmail-body").value = body;
   scanStatus.textContent = "Analyzing sample phishing email...";
-  const resp = await sendBgMessage({ type: "AISOC_INSPECT_GMAIL", payload: { sender, subject, body } });
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const resp = await sendBgMessage({ type: "AISOC_INSPECT_GMAIL", payload: { sender, subject, body }, tabId: tab?.id });
   scanStatus.textContent = resp?.ok ? "Email scan complete." : resp?.error || "Error";
   if (resp?.ok) renderResult(resp.result);
 });
@@ -289,7 +338,8 @@ document.getElementById("scan-gmail-text-btn").addEventListener("click", async (
   const body = document.getElementById("gmail-body").value.trim();
   if (!body && !subject) return;
   scanStatus.textContent = "Analyzing email message...";
-  const resp = await sendBgMessage({ type: "AISOC_INSPECT_GMAIL", payload: { sender, subject, body } });
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const resp = await sendBgMessage({ type: "AISOC_INSPECT_GMAIL", payload: { sender, subject, body }, tabId: tab?.id });
   scanStatus.textContent = resp?.ok ? "Email scan complete." : resp?.error || "Error";
   if (resp?.ok) renderResult(resp.result);
 });

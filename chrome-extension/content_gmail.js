@@ -1,9 +1,12 @@
 (() => {
+  if (window.__aisocGmailInjected) return;
+  window.__aisocGmailInjected = true;
+
   let lastScannedKey = "";
   let scanTimer = null;
 
   function extractOpenGmailMessage() {
-    const subjectEl = document.querySelector("h2.hP, [data-thread-perm-id] h2");
+    const subjectEl = document.querySelector("h2.hP, [data-thread-perm-id] h2, [role='main'] h2");
     const senderEl = document.querySelector("span.gD[email], .gD");
     const bodyEls = document.querySelectorAll(".a3s.aiL, .a3s, [data-message-id] .ii.gt");
 
@@ -19,7 +22,7 @@
   }
 
   function injectInlineScanButton() {
-    const headerBar = document.querySelector("div.ha");
+    const headerBar = document.querySelector("div.ha, .nH .ha");
     if (!headerBar || document.getElementById("aisoc-gmail-scan-btn")) return;
 
     const btn = document.createElement("button");

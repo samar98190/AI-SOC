@@ -1,14 +1,54 @@
-const DEFAULT_API_BASE = "http://127.0.0.1:8000";
+const LIVE_API_BASE = "https://ai-soc-platform-0w25.onrender.com";
+const LOCAL_API_BASE = "http://127.0.0.1:8000";
+const DEFAULT_API_BASE = LIVE_API_BASE;
 const ENTERPRISE_ROLES = new Set(["SUPER_ADMIN", "ORGANIZATION_ADMIN", "SECURITY_ANALYST"]);
 
 const tabLastUrl = new Map();
+const tabLastResult = new Map();
+
+function normalizeApiBase(raw) {
+  let val = String(raw || "").trim();
+  if (!val) return DEFAULT_API_BASE;
+  if (!/^https?:\/\//i.test(val)) {
+    val = /^(localhost|127\.0\.0\.1)/i.test(val) ? `http://${val}` : `https://${val}`;
+  }
+  try {
+    return new URL(val).origin;
+  } catch {
+    return DEFAULT_API_BASE;
+  }
+}
+
+function consoleUrlFor(apiBase) {
+  const clean = normalizeApiBase(apiBase);
+  if (clean === LOCAL_API_BASE || clean === "http://localhost:8000") {
+    return "http://localhost:5173/enterprise/incidents";
+  }
+  return `${clean}/enterprise/incidents`;
+}
+
+function isOwnAppUrl(url, apiBase) {
+  try {
+    const targetOrigin = new URL(url).origin;
+    const baseOrigin = normalizeApiBase(apiBase);
+    return (
+      targetOrigin === baseOrigin ||
+      targetOrigin === "http://localhost:5173" ||
+      targetOrigin === "http://127.0.0.1:5173" ||
+      targetOrigin === LOCAL_API_BASE ||
+      targetOrigin === "http://localhost:8000"
+    );
+  } catch {
+    return false;
+  }
+}
 
 async function getAuthState() {
   const data = await chrome.storage.local.get(["aisoc_token", "aisoc_user", "aisoc_api_base"]);
   return {
     token: data.aisoc_token || null,
     user: data.aisoc_user || null,
-    apiBase: data.aisoc_api_base || DEFAULT_API_BASE,
+    apiBase: normalizeApiBase(data.aisoc_api_base || DEFAULT_API_BASE),
   };
 }
 
@@ -34,20 +74,41 @@ async function apiCall(path, options = {}) {
   if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  const resp = await fetch(`${apiBase}${path}`, { ...options, headers });
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 25000);
+  let resp;
+  try {
+    resp = await fetch(`${apiBase}${path}`, { ...options, headers, signal: controller.signal });
+  } catch (err) {
+    clearTimeout(timer);
+    if (err?.name === "AbortError") {
+      throw new Error(`Request timed out (${apiBase}). Render server may be waking up—try again.`);
+    }
+    throw new Error(`Cannot reach AI-SOC backend (${apiBase}). Check server URL or start backend.`);
+  }
+  clearTimeout(timer);
+
   if (resp.status === 401 && path !== "/api/auth/login") {
     await clearAuth();
     throw new Error("Session expired. Please sign in again.");
   }
+
+  const contentType = resp.headers.get("content-type") || "";
   if (!resp.ok) {
     let msg = `API error (${resp.status})`;
-    try {
-      const body = await resp.json();
-      if (body?.detail) msg = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
-    } catch {
-      // ignore
+    if (contentType.includes("application/json")) {
+      try {
+        const body = await resp.json();
+        if (body?.detail) msg = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+      } catch {
+        // ignore
+      }
     }
     throw new Error(msg);
+  }
+  if (!contentType.includes("application/json")) {
+    throw new Error(`Unexpected response from ${apiBase}. Make sure Backend URL is the base site URL.`);
   }
   return resp.json();
 }
@@ -98,27 +159,68 @@ async function setLastScan(result) {
   updateActionBadge(result);
 }
 
+async function ensureContentScripts(tabId, tabUrl = "") {
+  if (!tabId || !/^https?:/i.test(tabUrl)) return false;
+  try {
+    await chrome.scripting.insertCSS({ target: { tabId }, files: ["content_overlay.css"] });
+  } catch {
+    // ignore CSS error
+  }
+  try {
+    const files = tabUrl.includes("mail.google.com")
+      ? ["content_overlay.js", "content_gmail.js"]
+      : ["content_overlay.js"];
+    await chrome.scripting.executeScript({ target: { tabId }, files });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function pushOverlayToTab(tabId, result) {
   try {
+    let targetTab = null;
     if (!tabId) {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      tabId = tab?.id;
+      const [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+      targetTab = active;
+      tabId = active?.id;
+    } else {
+      try {
+        targetTab = await chrome.tabs.get(tabId);
+      } catch {
+        // ignore
+      }
     }
-    if (tabId) {
+    if (!tabId) return false;
+
+    try {
       await chrome.tabs.sendMessage(tabId, { type: "AISOC_SHOW_RESULT", payload: result });
       return true;
+    } catch {
+      // Content script missing on pre-existing tab after extension load/reload; inject & retry
+      const injected = await ensureContentScripts(tabId, targetTab?.url || "");
+      if (injected) {
+        await chrome.tabs.sendMessage(tabId, { type: "AISOC_SHOW_RESULT", payload: result });
+        return true;
+      }
     }
   } catch {
-    // Content script unavailable (e.g., chrome-error:// DNS failure page)
+    // Content script unavailable (e.g., chrome:// or chrome-error:// page)
   }
   return false;
 }
 
+async function withConsoleUrl(result) {
+  const { apiBase } = await getAuthState();
+  return { ...result, console_url: consoleUrlFor(apiBase) };
+}
+
 async function inspectUrl(url, notifyTabId = null, allowNotificationFallback = true) {
-  const result = await apiCall("/api/extension/inspect-url", {
+  const raw = await apiCall("/api/extension/inspect-url", {
     method: "POST",
     body: JSON.stringify({ url }),
   });
+  const result = await withConsoleUrl(raw);
   await setLastScan(result);
   const delivered = await pushOverlayToTab(notifyTabId, result);
   if (!delivered && allowNotificationFallback && (result.detail_mode === "enterprise" || result.classification !== "SAFE")) {
@@ -128,10 +230,11 @@ async function inspectUrl(url, notifyTabId = null, allowNotificationFallback = t
 }
 
 async function inspectGmail(payload, notifyTabId = null) {
-  const result = await apiCall("/api/extension/inspect-gmail", {
+  const raw = await apiCall("/api/extension/inspect-gmail", {
     method: "POST",
     body: JSON.stringify(payload),
   });
+  const result = await withConsoleUrl(raw);
   await setLastScan(result);
   const delivered = await pushOverlayToTab(notifyTabId, result);
   if (!delivered) {
@@ -142,7 +245,7 @@ async function inspectGmail(payload, notifyTabId = null) {
 
 async function inspectDownload(downloadItem) {
   const filename = (downloadItem.filename || downloadItem.url || "download.bin").split(/[\\/]/).pop();
-  const result = await apiCall("/api/extension/inspect-download", {
+  const raw = await apiCall("/api/extension/inspect-download", {
     method: "POST",
     body: JSON.stringify({
       filename,
@@ -151,6 +254,7 @@ async function inspectDownload(downloadItem) {
       file_size: downloadItem.fileSize || 0,
     }),
   });
+  const result = await withConsoleUrl(raw);
   await setLastScan(result);
   const delivered = await pushOverlayToTab(null, result);
   if (!delivered) {
@@ -192,26 +296,37 @@ chrome.downloads.onCreated.addListener(async (downloadItem) => {
   inspectDownload(downloadItem).catch(() => {});
 });
 
-// Inspect on navigation start (handles non-existent DNS error tabs) and show overlay once page completes
+chrome.tabs.onRemoved.addListener((tabId) => {
+  tabLastUrl.delete(tabId);
+  tabLastResult.delete(tabId);
+});
+
+// Inspect once per navigation and push overlay once page completes
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   const candidateUrl = changeInfo.url || tab.url;
   if (!candidateUrl || !/^https?:/i.test(candidateUrl)) return;
-  if (candidateUrl.startsWith("http://localhost:5173") || candidateUrl.startsWith("http://127.0.0.1:8000")) return;
+
+  const { token, apiBase } = await getAuthState();
+  if (isOwnAppUrl(candidateUrl, apiBase)) return;
 
   const isNewUrl = Boolean(changeInfo.url && tabLastUrl.get(tabId) !== changeInfo.url);
   const isLoaded = changeInfo.status === "complete";
   if (!isNewUrl && !isLoaded) return;
 
   tabLastUrl.set(tabId, candidateUrl);
-  const { token } = await getAuthState();
   if (!token) return;
 
   try {
+    const cached = tabLastResult.get(tabId);
     if (isNewUrl && !isLoaded) {
-      // Early check while loading (captures dead phishing domains before chrome-error://)
-      await inspectUrl(candidateUrl, null, true);
+      const res = await inspectUrl(candidateUrl, null, true);
+      tabLastResult.set(tabId, { url: candidateUrl, result: res });
     } else if (isLoaded) {
-      const res = await inspectUrl(candidateUrl, tabId, false);
+      let res = cached && cached.url === candidateUrl ? cached.result : null;
+      if (!res) {
+        res = await inspectUrl(candidateUrl, tabId, false);
+        tabLastResult.set(tabId, { url: candidateUrl, result: res });
+      }
       if (res.detail_mode === "enterprise" || res.classification !== "SAFE") {
         await pushOverlayToTab(tabId, res);
       }
@@ -225,6 +340,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     try {
       if (msg.type === "AISOC_LOGIN") {
+        if (msg.apiBase) {
+          await chrome.storage.local.set({ aisoc_api_base: normalizeApiBase(msg.apiBase) });
+        }
         const res = await apiCall("/api/auth/login", {
           method: "POST",
           body: JSON.stringify({ email: msg.email, password: msg.password }),
@@ -246,6 +364,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           user: state.user,
           isEnterprise: isEnterpriseRole(state.user),
           apiBase: state.apiBase,
+          consoleUrl: consoleUrlFor(state.apiBase),
           lastScan: extra.aisoc_last_scan || null,
           tabLastUrl: msg.tabId ? tabLastUrl.get(msg.tabId) || null : null,
         });
@@ -265,6 +384,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         const res = await inspectGmail(msg.payload, sender?.tab?.id || msg.tabId || null);
         sendResponse({ ok: true, result: res });
+      } else if (msg.type === "AISOC_EXTRACT_GMAIL_TAB") {
+        const tabId = msg.tabId;
+        if (!tabId) {
+          sendResponse({ ok: false, error: "No active Gmail tab." });
+          return;
+        }
+        try {
+          const extResp = await chrome.tabs.sendMessage(tabId, { type: "AISOC_EXTRACT_GMAIL" });
+          sendResponse({ ok: Boolean(extResp?.ok && extResp.email), email: extResp?.email || null });
+        } catch {
+          const injected = await ensureContentScripts(tabId, msg.tabUrl || "https://mail.google.com/");
+          if (!injected) {
+            sendResponse({ ok: false, error: "Refresh Gmail once and open an email thread." });
+            return;
+          }
+          const extResp = await chrome.tabs.sendMessage(tabId, { type: "AISOC_EXTRACT_GMAIL" });
+          sendResponse({ ok: Boolean(extResp?.ok && extResp.email), email: extResp?.email || null });
+        }
       } else if (msg.type === "AISOC_INSPECT_DOWNLOAD") {
         const { token } = await getAuthState();
         if (!token) {
@@ -273,6 +410,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         const res = await inspectDownload(msg.payload);
         sendResponse({ ok: true, result: res });
+      } else if (msg.type === "AISOC_SET_LAST_SCAN") {
+        const enriched = await withConsoleUrl(msg.result || {});
+        await setLastScan(enriched);
+        await pushOverlayToTab(msg.tabId || null, enriched);
+        sendResponse({ ok: true, result: enriched });
       } else if (msg.type === "AISOC_ESCALATE") {
         const res = await apiCall("/api/extension/escalate", {
           method: "POST",

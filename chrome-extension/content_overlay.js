@@ -1,4 +1,7 @@
 (() => {
+  if (window.__aisocOverlayInjected) return;
+  window.__aisocOverlayInjected = true;
+
   const FILE_EXT_RE = /\.(exe|dll|bat|cmd|ps1|vbs|js|hta|scr|docm|xlsm|zip|rar|pdf|msi)(\?|$)/i;
 
   function badgeClass(classification) {
@@ -103,7 +106,7 @@
         ${fileHtml}
         <div class="aisoc-actions">
           <button class="aisoc-btn aisoc-btn-primary" id="aisoc-escalate-btn">Escalate to SOC Incident</button>
-          <a class="aisoc-btn aisoc-btn-secondary" href="http://localhost:5173/enterprise/incidents" target="_blank" rel="noopener">Open SOC Console</a>
+          <a class="aisoc-btn aisoc-btn-secondary" href="${escapeHtml(data.console_url || "https://ai-soc-platform-0w25.onrender.com/enterprise/incidents")}" target="_blank" rel="noopener">Open SOC Console</a>
         </div>
         <div id="aisoc-escalate-status" class="aisoc-mono" style="margin-top:6px;"></div>
       </div>
