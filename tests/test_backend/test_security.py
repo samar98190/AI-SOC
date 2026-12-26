@@ -61,12 +61,57 @@ def test_logout_revokes_jwt_and_rejects_alg_none(client, seeded_users):
 
 
 def test_login_brute_force_lockout(client, seeded_users):
-    for _ in range(5):
+    for _ in range(4):
         r = client.post("/api/auth/login", json={"email": "analyst@acme.local", "password": "WrongPassword1"})
         assert r.status_code == 401
 
+    # 5th failure triggers immediate 429 lockout
+    fifth = client.post("/api/auth/login", json={"email": "analyst@acme.local", "password": "WrongPassword1"})
+    assert fifth.status_code == 429
+
     locked = client.post("/api/auth/login", json={"email": "analyst@acme.local", "password": "Pass1234!"})
     assert locked.status_code == 429
+
+
+def test_bootstrap_admin_requires_secret_and_locks_after_setup(client, monkeypatch):
+    monkeypatch.setenv("BOOTSTRAP_SETUP_KEY", "SecretSetupKey999!")
+    status_before = client.get("/api/auth/bootstrap-status").json()
+    assert status_before["needs_setup"] is True
+
+    wrong = client.post(
+        "/api/auth/bootstrap-admin",
+        json={
+            "email": "root@aisoc.local",
+            "full_name": "Root Admin",
+            "password": "StrongPassword123",
+            "setup_key": "WrongKey123",
+        },
+    )
+    assert wrong.status_code == 403
+
+    ok = client.post(
+        "/api/auth/bootstrap-admin",
+        json={
+            "email": "root@aisoc.local",
+            "full_name": "Root Admin",
+            "password": "StrongPassword123",
+            "setup_key": "SecretSetupKey999!",
+        },
+    )
+    assert ok.status_code == 201
+    assert ok.json()["user"]["role"] == "SUPER_ADMIN"
+
+    # Permanently locked after first admin exists
+    second = client.post(
+        "/api/auth/bootstrap-admin",
+        json={
+            "email": "evil@aisoc.local",
+            "full_name": "Evil",
+            "password": "StrongPassword123",
+            "setup_key": "SecretSetupKey999!",
+        },
+    )
+    assert second.status_code == 403
 
 
 def test_upload_filename_sanitized_and_ioc_validated(client, seeded_users):

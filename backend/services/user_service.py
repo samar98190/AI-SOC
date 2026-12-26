@@ -31,10 +31,16 @@ def register_user(
     )
 
 
+_DUMMY_HASH = hash_password("DummyConstantTimeCheck!99")
+
+
 def authenticate_user(db: Session, email: str, password: str) -> tuple[User, str] | None:
     repo = UserRepository(db)
     user = repo.get_by_email(email)
-    if user is None or not user.is_active or not verify_password(password, user.password_hash):
+    if user is None:
+        verify_password(password, _DUMMY_HASH)
+        return None
+    if not user.is_active or not verify_password(password, user.password_hash):
         return None
     token = create_access_token(
         subject=str(user.id),

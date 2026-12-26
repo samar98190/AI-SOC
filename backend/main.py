@@ -81,8 +81,15 @@ async def security_and_telemetry_middleware(request: Request, call_next):
     client_ip = request.client.host if request.client else "unknown"
     path = request.url.path
 
+    # Reject oversized payloads early before parsing
+    content_length = request.headers.get("content-length")
+    if content_length and content_length.isdigit():
+        max_allowed = 6 * 1024 * 1024 if ("/file" in path or "/inspect-file" in path) else 1 * 1024 * 1024
+        if int(content_length) > max_allowed:
+            return JSONResponse(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, content={"detail": "Payload too large"})
+
     # Stricter rate limits on authentication endpoints; generous limit on general API
-    if path in {"/api/auth/login", "/api/auth/register"}:
+    if path in {"/api/auth/login", "/api/auth/register", "/api/auth/bootstrap-admin"}:
         allowed, retry = rate_limiter.check(f"auth:{client_ip}", max_requests=25, window_seconds=60)
     elif path != "/api/health":
         allowed, retry = rate_limiter.check(f"api:{client_ip}", max_requests=300, window_seconds=60)

@@ -155,16 +155,6 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
   await performLogin(email, password);
 });
 
-document.querySelectorAll(".demo-btn").forEach((btn) => {
-  btn.addEventListener("click", async () => {
-    const email = btn.dataset.email;
-    const pass = btn.dataset.pass;
-    document.getElementById("login-email").value = email;
-    document.getElementById("login-password").value = pass;
-    await performLogin(email, pass);
-  });
-});
-
 document.getElementById("logout-btn").addEventListener("click", async () => {
   await sendBgMessage({ type: "AISOC_LOGOUT" });
   resultBox.classList.add("hidden");
