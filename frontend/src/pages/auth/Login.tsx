@@ -24,24 +24,22 @@ const ROLE_SHORTCUTS: Array<{
   label: string;
   scope: string;
   email: string;
-  role: UserProfile['role'];
   icon: typeof ShieldAlert;
 }> = [
-  { label: 'SOC Analyst', scope: 'Enterprise SOC', email: 'analyst@acme-corp.local', role: 'SECURITY_ANALYST', icon: ShieldAlert },
-  { label: 'Org Admin', scope: 'Acme Corp', email: 'orgadmin@acme-corp.local', role: 'ORGANIZATION_ADMIN', icon: Building2 },
-  { label: 'Personal User', scope: 'Personal Guard', email: 'alex.user@personal.local', role: 'INDIVIDUAL_USER', icon: User },
-  { label: 'Super Admin', scope: 'Root Control', email: 'superadmin@aisoc.local', role: 'SUPER_ADMIN', icon: Cpu },
+  { label: 'SOC Analyst', scope: 'Enterprise SOC', email: 'analyst@acme-corp.local', icon: ShieldAlert },
+  { label: 'Org Admin', scope: 'Acme Corp', email: 'orgadmin@acme-corp.local', icon: Building2 },
+  { label: 'Personal User', scope: 'Personal Guard', email: 'alex.user@personal.local', icon: User },
+  { label: 'Super Admin', scope: 'Root Control', email: 'superadmin@aisoc.local', icon: Cpu },
 ];
 
 export const Login: React.FC = () => {
-  const { login, ownerQuickLogin } = useAuth();
+  const { login } = useAuth();
   const { theme } = useTheme();
   const navigate = useNavigate();
-  const secretInputRef = useRef<HTMLInputElement | null>(null);
+  const passwordInputRef = useRef<HTMLInputElement | null>(null);
   const [email, setEmail] = useState('');
-  const [secret, setSecret] = useState('');
-  const [selectedQuickRole, setSelectedQuickRole] = useState<UserProfile['role'] | null>(null);
-  const [showSecret, setShowSecret] = useState(false);
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -55,9 +53,7 @@ export const Login: React.FC = () => {
     setError('');
     setSubmitting(true);
     try {
-      const user = selectedQuickRole
-        ? await ownerQuickLogin(selectedQuickRole, secret)
-        : await login(email, secret);
+      const user = await login(email, password);
       navigateForRole(user.role);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Login failed');
@@ -177,9 +173,7 @@ export const Login: React.FC = () => {
                 {error && <Alert variant="error" message={error} />}
 
                 <div>
-                  <label className="mb-1.5 block text-xs font-medium text-slate-300">
-                    {selectedQuickRole ? 'Selected ID' : 'Email'}
-                  </label>
+                  <label className="mb-1.5 block text-xs font-medium text-slate-300">Email</label>
                   <div className="relative">
                     <Mail className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-500" />
                     <input
@@ -187,10 +181,7 @@ export const Login: React.FC = () => {
                       required
                       placeholder="you@domain.com"
                       value={email}
-                      onChange={(e) => {
-                        setEmail(e.target.value);
-                        if (selectedQuickRole) setSelectedQuickRole(null);
-                      }}
+                      onChange={(e) => setEmail(e.target.value)}
                       className="w-full rounded-xl border border-white/15 bg-black/45 py-2.5 pr-3 pl-9 text-sm text-white focus:border-white/40 focus:outline-none"
                     />
                   </div>
@@ -198,46 +189,29 @@ export const Login: React.FC = () => {
 
                 <div>
                   <div className="mb-1.5 flex items-center justify-between">
-                    <label className="text-xs font-medium text-slate-300">
-                      {selectedQuickRole ? 'Access Key' : 'Password'}
-                    </label>
-                    {selectedQuickRole ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedQuickRole(null);
-                          setSecret('');
-                          setError('');
-                          secretInputRef.current?.focus();
-                        }}
-                        className="soc-accent-text cursor-pointer text-[11px] hover:underline"
-                      >
-                        Use Password instead
-                      </button>
-                    ) : (
-                      <Link to="/forgot-password" className="soc-accent-text text-[11px] hover:underline">
-                        Forgot password?
-                      </Link>
-                    )}
+                    <label className="text-xs font-medium text-slate-300">Password</label>
+                    <Link to="/forgot-password" className="soc-accent-text text-[11px] hover:underline">
+                      Forgot password?
+                    </Link>
                   </div>
                   <div className="relative">
                     <Lock className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-500" />
                     <input
-                      ref={secretInputRef}
-                      type={showSecret ? 'text' : 'password'}
+                      ref={passwordInputRef}
+                      type={showPassword ? 'text' : 'password'}
                       required
-                      placeholder={selectedQuickRole ? 'Enter Access Key' : 'Enter your password'}
-                      value={secret}
-                      onChange={(e) => setSecret(e.target.value)}
+                      placeholder="Enter your password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
                       className="w-full rounded-xl border border-white/15 bg-black/45 py-2.5 pr-10 pl-9 text-sm text-white focus:border-white/40 focus:outline-none"
                     />
                     <button
                       type="button"
-                      onClick={() => setShowSecret((s) => !s)}
+                      onClick={() => setShowPassword((s) => !s)}
                       className="absolute top-2.5 right-3 text-slate-400 hover:text-white"
-                      aria-label={selectedQuickRole ? 'Toggle key visibility' : 'Toggle password visibility'}
+                      aria-label="Toggle password visibility"
                     >
-                      {showSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
                   </div>
                 </div>
@@ -258,13 +232,13 @@ export const Login: React.FC = () => {
                     <Zap className="h-3.5 w-3.5 text-amber-400" />
                     Quick Access
                   </span>
-                  <span className="text-[11px] text-slate-500">Select ID &amp; enter key</span>
+                  <span className="text-[11px] text-slate-500">Password required</span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
                   {ROLE_SHORTCUTS.map((acc) => {
                     const Icon = acc.icon;
-                    const selected = selectedQuickRole === acc.role;
+                    const selected = email === acc.email;
                     return (
                       <button
                         key={acc.email}
@@ -272,10 +246,9 @@ export const Login: React.FC = () => {
                         disabled={submitting}
                         onClick={() => {
                           setError('');
-                          setSelectedQuickRole(acc.role);
                           setEmail(acc.email);
-                          setSecret('');
-                          secretInputRef.current?.focus();
+                          setPassword('');
+                          passwordInputRef.current?.focus();
                         }}
                         className={`cursor-pointer rounded-xl border p-2.5 text-left transition-colors ${
                           selected

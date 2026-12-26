@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from backend.auth.authentication import hash_password, verify_password
 from backend.auth.rbac import Role
 from backend.database.database import SessionLocal, init_db
 from backend.database.models import Device, Organization, User
@@ -20,6 +21,25 @@ from backend.services.scanner_service import run_phishing_scan, run_url_scan
 from backend.services.user_service import register_user
 from threat_intelligence.feeds.feed_manager import init_ti_cache
 
+ROLE_PASSWORDS = {
+    "superadmin@aisoc.local": "Samar@SuperAdmin",
+    "orgadmin@acme-corp.local": "Samar@OrgAdmin",
+    "analyst@acme-corp.local": "Samar@SOCAnalyst",
+    "alex.user@personal.local": "Samar@PersonalUser",
+}
+
+
+def sync_demo_passwords(db) -> None:
+    """Ensure the 4 role accounts use the configured Samar@<Role> passwords on existing DBs."""
+    changed = False
+    for email, raw_pw in ROLE_PASSWORDS.items():
+        user = db.query(User).filter(User.email == email).first()
+        if user is not None and not verify_password(raw_pw, user.password_hash):
+            user.password_hash = hash_password(raw_pw)
+            changed = True
+    if changed:
+        db.commit()
+
 
 def seed() -> None:
     init_db()
@@ -27,17 +47,18 @@ def seed() -> None:
     db = SessionLocal()
     try:
         if db.query(Organization).count() > 0:
+            sync_demo_passwords(db)
             print("Database already seeded.")
             return
 
         acme = create_organization(db, name="Acme Global Corp", slug="acme-corp", plan_tier="enterprise")
         nova = create_organization(db, name="Nova FinTech Ltd", slug="nova-fintech", plan_tier="enterprise")
 
-        super_admin = register_user(db, "superadmin@aisoc.local", "Platform Super Admin", "Admin@12345", Role.SUPER_ADMIN.value, None)
-        org_admin = register_user(db, "orgadmin@acme-corp.local", "Maya Lin (Org Admin)", "Admin@12345", Role.ORGANIZATION_ADMIN.value, acme.id)
-        analyst = register_user(db, "analyst@acme-corp.local", "Elena Vance (SOC Analyst)", "Analyst@12345", Role.SECURITY_ANALYST.value, acme.id)
+        super_admin = register_user(db, "superadmin@aisoc.local", "Platform Super Admin", ROLE_PASSWORDS["superadmin@aisoc.local"], Role.SUPER_ADMIN.value, None)
+        org_admin = register_user(db, "orgadmin@acme-corp.local", "Maya Lin (Org Admin)", ROLE_PASSWORDS["orgadmin@acme-corp.local"], Role.ORGANIZATION_ADMIN.value, acme.id)
+        analyst = register_user(db, "analyst@acme-corp.local", "Elena Vance (SOC Analyst)", ROLE_PASSWORDS["analyst@acme-corp.local"], Role.SECURITY_ANALYST.value, acme.id)
         employee = register_user(db, "employee@acme-corp.local", "David Kim (Employee)", "Employee@12345", Role.EMPLOYEE.value, acme.id)
-        personal_user = register_user(db, "alex.user@personal.local", "Alex Mercer", "User@12345", Role.INDIVIDUAL_USER.value, None)
+        personal_user = register_user(db, "alex.user@personal.local", "Alex Mercer", ROLE_PASSWORDS["alex.user@personal.local"], Role.INDIVIDUAL_USER.value, None)
         register_user(db, "analyst@nova-fintech.local", "Nova Analyst", "Analyst@12345", Role.SECURITY_ANALYST.value, nova.id)
 
         devices = [
