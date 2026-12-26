@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -6,61 +6,36 @@ import {
   Cpu,
   Eye,
   EyeOff,
-  KeyRound,
   Lock,
   Mail,
   ShieldAlert,
   ShieldCheck,
-  Unlock,
   User,
   Zap,
 } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
 import { useTheme } from '../../theme/ThemeContext';
-import { api } from '../../services/api';
-import { UserProfile } from '../../services/auth';
 import { Alert } from '../../components/UI/Alert';
 import { ThemeSwitcher } from '../../components/common/ThemeSwitcher';
 import { Cyber3DScene } from '../../components/visuals/Cyber3DScene';
 
-const OWNER_KEY_STORAGE = 'aisoc_owner_vault_key';
-
-const OWNER_ROLE_SHORTCUTS = [
-  { role: 'SECURITY_ANALYST', label: 'SOC Analyst', scope: 'Enterprise SOC', icon: ShieldAlert },
-  { role: 'ORGANIZATION_ADMIN', label: 'Org Admin', scope: 'Tenant Admin', icon: Building2 },
-  { role: 'INDIVIDUAL_USER', label: 'Personal User', scope: 'Personal Guard', icon: User },
-  { role: 'SUPER_ADMIN', label: 'Super Admin', scope: 'Root Control', icon: Cpu },
-] as const;
+const DEMO_ACCOUNTS = [
+  { label: 'SOC Analyst', scope: 'Enterprise SOC', email: 'analyst@acme-corp.local', pass: 'Analyst@12345', icon: ShieldAlert },
+  { label: 'Org Admin', scope: 'Acme Corp', email: 'orgadmin@acme-corp.local', pass: 'Admin@12345', icon: Building2 },
+  { label: 'Personal User', scope: 'Personal Guard', email: 'alex.user@personal.local', pass: 'User@12345', icon: User },
+  { label: 'Super Admin', scope: 'Root Control', email: 'superadmin@aisoc.local', pass: 'Admin@12345', icon: Cpu },
+];
 
 export const Login: React.FC = () => {
-  const { login, setSession } = useAuth();
+  const { login } = useAuth();
   const { theme } = useTheme();
   const navigate = useNavigate();
-
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [email, setEmail] = useState('analyst@acme-corp.local');
+  const [password, setPassword] = useState('Analyst@12345');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 50 });
-
-  // Owner-only encrypted/local shortcut state (only works with valid OWNER_ACCESS_KEY on server)
-  const [savedOwnerKey, setSavedOwnerKey] = useState<string>(() => localStorage.getItem(OWNER_KEY_STORAGE) || '');
-  const [ownerPanelOpen, setOwnerPanelOpen] = useState<boolean>(() => Boolean(localStorage.getItem(OWNER_KEY_STORAGE)));
-  const [ownerKeyInput, setOwnerKeyInput] = useState('');
-  const [rememberOwnerKey, setRememberOwnerKey] = useState(true);
-
-  const [needsBootstrap, setNeedsBootstrap] = useState(false);
-  const [setupOpen, setSetupOpen] = useState(false);
-  const [adminName, setAdminName] = useState('');
-  const [setupKey, setSetupKey] = useState('');
-
-  useEffect(() => {
-    api
-      .get<{ needs_setup: boolean }>('/api/auth/bootstrap-status')
-      .then((res) => setNeedsBootstrap(Boolean(res.needs_setup)))
-      .catch(() => {});
-  }, []);
 
   const handleCardMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -76,80 +51,23 @@ export const Login: React.FC = () => {
 
   const resetTilt = () => setTilt({ rx: 0, ry: 0, gx: 50, gy: 50 });
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const performLogin = async (targetEmail: string, targetPassword: string) => {
     setError('');
     setSubmitting(true);
     try {
-      const user = await login(email.trim(), password);
+      const user = await login(targetEmail, targetPassword);
       const isPersonal = user.role === 'INDIVIDUAL_USER' || user.role === 'EMPLOYEE';
       navigate(isPersonal ? '/personal' : '/enterprise');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Authentication failed');
+      setError(err instanceof Error ? err.message : 'Login failed');
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleOwnerShortcut = async (role: string, keyOverride?: string) => {
-    const keyToUse = (keyOverride ?? savedOwnerKey).trim();
-    if (!keyToUse) return;
-    setError('');
-    setSubmitting(true);
-    try {
-      const res = await api.post<{ access_token: string; user: UserProfile }>('/api/auth/owner-quick-login', {
-        owner_key: keyToUse,
-        role,
-      });
-      if (rememberOwnerKey) {
-        localStorage.setItem(OWNER_KEY_STORAGE, keyToUse);
-        setSavedOwnerKey(keyToUse);
-      }
-      setSession(res.access_token, res.user);
-      const isPersonal = res.user.role === 'INDIVIDUAL_USER' || res.user.role === 'EMPLOYEE';
-      navigate(isPersonal ? '/personal' : '/enterprise');
-    } catch (err) {
-      // Clear bad saved key if rejected
-      localStorage.removeItem(OWNER_KEY_STORAGE);
-      setSavedOwnerKey('');
-      setError(err instanceof Error ? err.message : 'Invalid Owner Access Key');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleUnlockOwnerPanel = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!ownerKeyInput.trim()) return;
-    // Verify key right away by signing into SUPER_ADMIN or unlocking shortcuts
-    await handleOwnerShortcut('SECURITY_ANALYST', ownerKeyInput.trim());
-  };
-
-  const lockOwnerShortcuts = () => {
-    localStorage.removeItem(OWNER_KEY_STORAGE);
-    setSavedOwnerKey('');
-    setOwnerKeyInput('');
-    setOwnerPanelOpen(false);
-  };
-
-  const handleBootstrap = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setSubmitting(true);
-    try {
-      const res = await api.post<{ access_token: string; user: UserProfile }>('/api/auth/bootstrap-admin', {
-        email: email.trim(),
-        full_name: adminName.trim(),
-        password,
-        setup_key: setupKey.trim(),
-      });
-      setSession(res.access_token, res.user);
-      navigate('/enterprise');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Admin setup failed');
-    } finally {
-      setSubmitting(false);
-    }
+    await performLogin(email, password);
   };
 
   return (
@@ -199,7 +117,7 @@ export const Login: React.FC = () => {
             style={{ borderColor: 'var(--soc-border)', backgroundColor: 'var(--soc-accent-soft)', color: '#f4f4f5' }}
           >
             <span className="h-2 w-2 animate-ping rounded-full" style={{ backgroundColor: theme.accentHex }} />
-            Zero-Trust Auth • {theme.label}
+            3D Real-Time AI Defense Matrix • {theme.label}
           </div>
 
           <h1 className="mt-4 text-4xl font-extrabold tracking-tight text-white sm:text-5xl">
@@ -223,8 +141,8 @@ export const Login: React.FC = () => {
               <span className="ml-2 text-slate-400">ML + NLP</span>
             </div>
             <div className="soc-surface rounded-xl border px-3.5 py-2 backdrop-blur">
-              <span className="soc-accent-2-text font-bold">Owner-Locked Shortcuts</span>
-              <span className="ml-2 text-slate-400">Zero Public Passwords</span>
+              <span className="soc-accent-2-text font-bold">Graph Correlation</span>
+              <span className="ml-2 text-slate-400">Auto Incidents</span>
             </div>
             <div className="soc-surface rounded-xl border px-3.5 py-2 backdrop-blur">
               <span className="font-bold text-white">Chrome Extension</span>
@@ -259,250 +177,105 @@ export const Login: React.FC = () => {
 
             <div className="relative z-10">
               <div className="mb-5">
-                <h2 className="text-xl font-bold text-white">
-                  {setupOpen ? 'Initial Admin Setup' : 'Sign In to Command Console'}
-                </h2>
-                <p className="mt-1 text-xs text-slate-400">
-                  {setupOpen
-                    ? 'Requires BOOTSTRAP_SETUP_KEY from your server environment'
-                    : 'Verified credentials required — brute-force lockout active'}
-                </p>
+                <h2 className="text-xl font-bold text-white">Sign In to Command Console</h2>
+                <p className="mt-1 text-xs text-slate-400">Personal Protection &amp; Multi-Tenant SOC</p>
               </div>
 
-              {!setupOpen ? (
-                <form onSubmit={handleSubmit} className="space-y-4">
-                  {error && <Alert variant="error" message={error} />}
+              <form onSubmit={handleSubmit} className="space-y-4">
+                {error && <Alert variant="error" message={error} />}
 
-                  <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-300">Email</label>
-                    <div className="relative">
-                      <Mail className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-500" />
-                      <input
-                        type="email"
-                        required
-                        autoComplete="email"
-                        placeholder="you@organization.com"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        className="w-full rounded-xl border border-white/15 bg-black/45 py-2.5 pr-3 pl-9 text-sm text-white placeholder-slate-500 focus:border-white/40 focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="mb-1.5 flex items-center justify-between">
-                      <label className="text-xs font-medium text-slate-300">Password</label>
-                      <Link to="/forgot-password" className="soc-accent-text text-[11px] hover:underline">
-                        Forgot password?
-                      </Link>
-                    </div>
-                    <div className="relative">
-                      <Lock className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-500" />
-                      <input
-                        type={showPassword ? 'text' : 'password'}
-                        required
-                        autoComplete="current-password"
-                        placeholder="Enter password"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        className="w-full rounded-xl border border-white/15 bg-black/45 py-2.5 pr-10 pl-9 text-sm text-white placeholder-slate-500 focus:border-white/40 focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword((s) => !s)}
-                        className="absolute top-2.5 right-3 text-slate-400 hover:text-white"
-                        aria-label="Toggle password visibility"
-                      >
-                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                      </button>
-                    </div>
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="soc-btn-primary flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition hover:scale-[1.01] disabled:opacity-50"
-                  >
-                    <span>{submitting ? 'Authenticating...' : 'Sign In Securely'}</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </button>
-                </form>
-              ) : (
-                <form onSubmit={handleBootstrap} className="space-y-3.5">
-                  {error && <Alert variant="error" message={error} />}
-                  <div className="relative">
-                    <User className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-500" />
-                    <input
-                      required
-                      placeholder="Admin Full Name"
-                      value={adminName}
-                      onChange={(e) => setAdminName(e.target.value)}
-                      className="w-full rounded-xl border border-white/15 bg-black/45 py-2.5 pr-3 pl-9 text-sm text-white"
-                    />
-                  </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-slate-300">Email</label>
                   <div className="relative">
                     <Mail className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-500" />
                     <input
                       type="email"
                       required
-                      placeholder="Admin Email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      className="w-full rounded-xl border border-white/15 bg-black/45 py-2.5 pr-3 pl-9 text-sm text-white"
+                      className="w-full rounded-xl border border-white/15 bg-black/45 py-2.5 pr-3 pl-9 text-sm text-white focus:border-white/40 focus:outline-none"
                     />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <label className="text-xs font-medium text-slate-300">Password</label>
+                    <Link to="/forgot-password" className="soc-accent-text text-[11px] hover:underline">
+                      Forgot password?
+                    </Link>
                   </div>
                   <div className="relative">
                     <Lock className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-500" />
                     <input
-                      type="password"
-                      minLength={8}
+                      type={showPassword ? 'text' : 'password'}
                       required
-                      placeholder="Strong Password (8+ chars, Aa1)"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      className="w-full rounded-xl border border-white/15 bg-black/45 py-2.5 pr-3 pl-9 text-sm text-white"
+                      className="w-full rounded-xl border border-white/15 bg-black/45 py-2.5 pr-10 pl-9 text-sm text-white focus:border-white/40 focus:outline-none"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((s) => !s)}
+                      className="absolute top-2.5 right-3 text-slate-400 hover:text-white"
+                      aria-label="Toggle password visibility"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
                   </div>
-                  <div className="relative">
-                    <KeyRound className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-500" />
-                    <input
-                      type="password"
-                      required
-                      placeholder="BOOTSTRAP_SETUP_KEY"
-                      value={setupKey}
-                      onChange={(e) => setSetupKey(e.target.value)}
-                      className="w-full rounded-xl border border-white/15 bg-black/45 py-2.5 pr-3 pl-9 text-sm text-white"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="soc-btn-primary w-full cursor-pointer rounded-xl px-4 py-2.5 text-sm font-bold"
-                  >
-                    {submitting ? 'Creating Admin...' : 'Initialize Super Admin'}
-                  </button>
-                </form>
-              )}
-
-              {/* Owner-Only 1-Click Role Shortcuts (Locked behind server OWNER_ACCESS_KEY) */}
-              {!setupOpen && ownerPanelOpen && (
-                <div className="mt-5 rounded-2xl border border-white/15 bg-black/40 p-3.5">
-                  {savedOwnerKey ? (
-                    <>
-                      <div className="mb-2.5 flex items-center justify-between text-xs">
-                        <span className="flex items-center gap-1.5 font-semibold text-emerald-300">
-                          <Zap className="h-3.5 w-3.5" />
-                          Owner Quick Access (Unlocked)
-                        </span>
-                        <button
-                          type="button"
-                          onClick={lockOwnerShortcuts}
-                          className="cursor-pointer text-[11px] text-slate-400 hover:text-rose-300"
-                        >
-                          Lock
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        {OWNER_ROLE_SHORTCUTS.map((item) => {
-                          const Icon = item.icon;
-                          return (
-                            <button
-                              key={item.role}
-                              type="button"
-                              disabled={submitting}
-                              onClick={() => handleOwnerShortcut(item.role)}
-                              className="cursor-pointer rounded-xl border border-white/10 bg-white/5 p-2.5 text-left transition hover:-translate-y-0.5 hover:border-white/30"
-                            >
-                              <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
-                                <Icon className="soc-accent-text h-3.5 w-3.5" />
-                                <span>{item.label}</span>
-                              </div>
-                              <div className="mt-0.5 text-[10px] text-slate-400">{item.scope}</div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </>
-                  ) : (
-                    <form onSubmit={handleUnlockOwnerPanel} className="space-y-2.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="flex items-center gap-1.5 font-semibold text-slate-200">
-                          <Unlock className="soc-accent-text h-3.5 w-3.5" />
-                          Unlock Owner Shortcuts
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setOwnerPanelOpen(false)}
-                          className="cursor-pointer text-[11px] text-slate-400 hover:text-white"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                      <input
-                        type="password"
-                        required
-                        placeholder="Enter OWNER_ACCESS_KEY"
-                        value={ownerKeyInput}
-                        onChange={(e) => setOwnerKeyInput(e.target.value)}
-                        className="w-full rounded-xl border border-white/15 bg-black/55 px-3 py-2 text-xs text-white focus:outline-none"
-                      />
-                      <div className="flex items-center justify-between gap-2">
-                        <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                          <input
-                            type="checkbox"
-                            checked={rememberOwnerKey}
-                            onChange={(e) => setRememberOwnerKey(e.target.checked)}
-                          />
-                          Remember on this device
-                        </label>
-                        <button
-                          type="submit"
-                          disabled={submitting}
-                          className="soc-btn-primary cursor-pointer rounded-lg px-3 py-1.5 text-xs font-bold"
-                        >
-                          Unlock &amp; Enter
-                        </button>
-                      </div>
-                    </form>
-                  )}
                 </div>
-              )}
 
-              <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-4 text-xs text-slate-400">
-                <span>
-                  New user?{' '}
-                  <Link to="/register" className="soc-accent-text font-semibold hover:underline">
-                    Create account
-                  </Link>
-                </span>
-                <div className="flex items-center gap-3">
-                  {!setupOpen && !ownerPanelOpen && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setError('');
-                        setOwnerPanelOpen(true);
-                      }}
-                      className="flex cursor-pointer items-center gap-1 text-slate-400 hover:text-white"
-                    >
-                      <KeyRound className="h-3 w-3" />
-                      <span>Owner Key</span>
-                    </button>
-                  )}
-                  {needsBootstrap && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setError('');
-                        setSetupOpen((v) => !v);
-                      }}
-                      className="soc-accent-2-text cursor-pointer font-semibold hover:underline"
-                    >
-                      {setupOpen ? 'Back to Sign In' : 'First-time Setup'}
-                    </button>
-                  )}
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="soc-btn-primary flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition hover:scale-[1.01] disabled:opacity-50"
+                >
+                  <span>{submitting ? 'Authenticating...' : 'Launch AI-SOC'}</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </form>
+
+              <div className="mt-6 border-t border-white/10 pt-4">
+                <div className="mb-2.5 flex items-center justify-between text-xs">
+                  <span className="flex items-center gap-1.5 font-semibold text-slate-300">
+                    <Zap className="h-3.5 w-3.5 text-amber-400" />
+                    One-Click Demo Access
+                  </span>
+                  <span className="text-[11px] text-slate-500">Instant login</span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  {DEMO_ACCOUNTS.map((acc) => {
+                    const Icon = acc.icon;
+                    return (
+                      <button
+                        key={acc.email}
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => {
+                          setEmail(acc.email);
+                          setPassword(acc.pass);
+                          performLogin(acc.email, acc.pass);
+                        }}
+                        className="cursor-pointer rounded-xl border border-white/10 bg-white/5 p-2.5 text-left transition hover:-translate-y-0.5 hover:border-white/30"
+                      >
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
+                          <Icon className="soc-accent-text h-3.5 w-3.5" />
+                          <span>{acc.label}</span>
+                        </div>
+                        <div className="mt-0.5 text-[10px] text-slate-400">{acc.scope}</div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
+
+              <p className="mt-4 text-center text-xs text-slate-400">
+                New user?{' '}
+                <Link to="/register" className="soc-accent-text font-semibold hover:underline">
+                  Create account
+                </Link>
+              </p>
             </div>
           </div>
         </div>

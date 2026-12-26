@@ -14,7 +14,7 @@ services:
       - key: APP_ENV
         value: production
       - key: AUTO_SEED_DEMO
-        value: "false"
+        value: "true"
       - key: BOOTSTRAP_SETUP_KEY
         generateValue: true
       - key: OWNER_ACCESS_KEY
