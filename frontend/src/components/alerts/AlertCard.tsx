@@ -20,7 +20,7 @@ export interface AlertItem {
 export const AlertCard: React.FC<{ alert: AlertItem; onSelect?: (a: AlertItem) => void }> = ({ alert, onSelect }) => (
   <div
     onClick={() => onSelect?.(alert)}
-    className="soc-surface cursor-pointer rounded-2xl border p-4 transition hover:-translate-y-0.5 hover:border-white/30"
+    className="soc-surface cursor-pointer rounded-2xl border p-4 transition-colors hover:border-white/30"
   >
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex items-center gap-2">

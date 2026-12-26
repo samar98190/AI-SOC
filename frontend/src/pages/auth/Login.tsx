@@ -35,21 +35,6 @@ export const Login: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 50 });
-
-  const handleCardMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const px = (e.clientX - rect.left) / rect.width;
-    const py = (e.clientY - rect.top) / rect.height;
-    setTilt({
-      rx: (0.5 - py) * 12,
-      ry: (px - 0.5) * 14,
-      gx: px * 100,
-      gy: py * 100,
-    });
-  };
-
-  const resetTilt = () => setTilt({ rx: 0, ry: 0, gx: 50, gy: 50 });
 
   const performLogin = async (targetEmail: string, targetPassword: string) => {
     setError('');
@@ -151,23 +136,19 @@ export const Login: React.FC = () => {
           </div>
         </div>
 
-        {/* RIGHT: 3D-Tilting Glass Console */}
-        <div className="perspective-1200 lg:col-span-5">
+        {/* RIGHT: Glass Console (stationary so forms and buttons never tilt or shift) */}
+        <div className="lg:col-span-5">
           <div
-            onMouseMove={handleCardMouseMove}
-            onMouseLeave={resetTilt}
             style={{
-              transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
-              transition: tilt.rx === 0 && tilt.ry === 0 ? 'transform 0.45s ease-out' : 'transform 0.08s linear',
               backgroundColor: 'var(--soc-surface)',
               borderColor: 'var(--soc-border)',
             }}
-            className="preserve-3d relative overflow-hidden rounded-2xl border p-6 shadow-[0_25px_70px_rgba(0,0,0,0.75)] backdrop-blur-xl sm:p-7"
+            className="relative overflow-hidden rounded-2xl border p-6 shadow-[0_25px_70px_rgba(0,0,0,0.75)] backdrop-blur-xl sm:p-7"
           >
             <div
               className="pointer-events-none absolute inset-0 opacity-35"
               style={{
-                background: `radial-gradient(circle at ${tilt.gx}% ${tilt.gy}%, ${theme.accentHex}44, transparent 60%)`,
+                background: `radial-gradient(circle at 50% 25%, ${theme.accentHex}33, transparent 60%)`,
               }}
             />
             <div
@@ -228,7 +209,7 @@ export const Login: React.FC = () => {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="soc-btn-primary flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition hover:scale-[1.01] disabled:opacity-50"
+                  className="soc-btn-primary flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition-opacity hover:opacity-95 disabled:opacity-50"
                 >
                   <span>{submitting ? 'Authenticating...' : 'Launch AI-SOC'}</span>
                   <ArrowRight className="h-4 w-4" />
@@ -257,7 +238,7 @@ export const Login: React.FC = () => {
                           setPassword(acc.pass);
                           performLogin(acc.email, acc.pass);
                         }}
-                        className="cursor-pointer rounded-xl border border-white/10 bg-white/5 p-2.5 text-left transition hover:-translate-y-0.5 hover:border-white/30"
+                        className="cursor-pointer rounded-xl border border-white/10 bg-white/5 p-2.5 text-left transition-colors hover:border-white/30 hover:bg-white/10"
                       >
                         <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
                           <Icon className="soc-accent-text h-3.5 w-3.5" />

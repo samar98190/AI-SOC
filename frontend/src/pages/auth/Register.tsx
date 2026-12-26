@@ -114,7 +114,7 @@ export const Register: React.FC = () => {
             <button
               type="submit"
               disabled={submitting}
-              className="soc-btn-primary flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition hover:scale-[1.01]"
+              className="soc-btn-primary flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-bold transition-opacity hover:opacity-95"
             >
               <span>{submitting ? 'Creating Account...' : 'Activate Personal Shield'}</span>
               <ArrowRight className="h-4 w-4" />
