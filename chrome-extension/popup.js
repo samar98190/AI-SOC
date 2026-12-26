@@ -184,12 +184,16 @@ document.getElementById("preset-local-btn")?.addEventListener("click", async () 
 });
 
 document.querySelectorAll(".demo-login-btn").forEach((btn) => {
-  btn.addEventListener("click", async () => {
+  btn.addEventListener("click", () => {
     const email = btn.dataset.email || "";
-    const pass = btn.dataset.pass || "";
-    document.getElementById("login-email").value = email;
-    document.getElementById("login-password").value = pass;
-    await performLogin(email, pass);
+    const emailInput = document.getElementById("login-email");
+    const passInput = document.getElementById("login-password");
+    authError.classList.add("hidden");
+    if (emailInput) emailInput.value = email;
+    if (passInput) {
+      passInput.value = "";
+      passInput.focus();
+    }
   });
 });
 

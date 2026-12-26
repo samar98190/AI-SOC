@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -19,19 +19,20 @@ import { Alert } from '../../components/UI/Alert';
 import { ThemeSwitcher } from '../../components/common/ThemeSwitcher';
 import { Cyber3DScene } from '../../components/visuals/Cyber3DScene';
 
-const DEMO_ACCOUNTS = [
-  { label: 'SOC Analyst', scope: 'Enterprise SOC', email: 'analyst@acme-corp.local', pass: 'Analyst@12345', icon: ShieldAlert },
-  { label: 'Org Admin', scope: 'Acme Corp', email: 'orgadmin@acme-corp.local', pass: 'Admin@12345', icon: Building2 },
-  { label: 'Personal User', scope: 'Personal Guard', email: 'alex.user@personal.local', pass: 'User@12345', icon: User },
-  { label: 'Super Admin', scope: 'Root Control', email: 'superadmin@aisoc.local', pass: 'Admin@12345', icon: Cpu },
+const ROLE_SHORTCUTS = [
+  { label: 'SOC Analyst', scope: 'Enterprise SOC', email: 'analyst@acme-corp.local', icon: ShieldAlert },
+  { label: 'Org Admin', scope: 'Acme Corp', email: 'orgadmin@acme-corp.local', icon: Building2 },
+  { label: 'Personal User', scope: 'Personal Guard', email: 'alex.user@personal.local', icon: User },
+  { label: 'Super Admin', scope: 'Root Control', email: 'superadmin@aisoc.local', icon: Cpu },
 ];
 
 export const Login: React.FC = () => {
   const { login } = useAuth();
   const { theme } = useTheme();
   const navigate = useNavigate();
+  const passwordInputRef = useRef<HTMLInputElement | null>(null);
   const [email, setEmail] = useState('analyst@acme-corp.local');
-  const [password, setPassword] = useState('Analyst@12345');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -189,8 +190,10 @@ export const Login: React.FC = () => {
                   <div className="relative">
                     <Lock className="pointer-events-none absolute top-2.5 left-3 h-4 w-4 text-slate-500" />
                     <input
+                      ref={passwordInputRef}
                       type={showPassword ? 'text' : 'password'}
                       required
+                      placeholder="Enter your password"
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       className="w-full rounded-xl border border-white/15 bg-black/45 py-2.5 pr-10 pl-9 text-sm text-white focus:border-white/40 focus:outline-none"
@@ -220,25 +223,31 @@ export const Login: React.FC = () => {
                 <div className="mb-2.5 flex items-center justify-between text-xs">
                   <span className="flex items-center gap-1.5 font-semibold text-slate-300">
                     <Zap className="h-3.5 w-3.5 text-amber-400" />
-                    One-Click Demo Access
+                    Quick Role Select
                   </span>
-                  <span className="text-[11px] text-slate-500">Instant login</span>
+                  <span className="text-[11px] text-slate-500">Password required</span>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
-                  {DEMO_ACCOUNTS.map((acc) => {
+                  {ROLE_SHORTCUTS.map((acc) => {
                     const Icon = acc.icon;
+                    const selected = email === acc.email;
                     return (
                       <button
                         key={acc.email}
                         type="button"
                         disabled={submitting}
                         onClick={() => {
+                          setError('');
                           setEmail(acc.email);
-                          setPassword(acc.pass);
-                          performLogin(acc.email, acc.pass);
+                          setPassword('');
+                          passwordInputRef.current?.focus();
                         }}
-                        className="cursor-pointer rounded-xl border border-white/10 bg-white/5 p-2.5 text-left transition-colors hover:border-white/30 hover:bg-white/10"
+                        className={`cursor-pointer rounded-xl border p-2.5 text-left transition-colors ${
+                          selected
+                            ? 'border-white/40 bg-white/10'
+                            : 'border-white/10 bg-white/5 hover:border-white/30 hover:bg-white/10'
+                        }`}
                       >
                         <div className="flex items-center gap-1.5 text-xs font-semibold text-white">
                           <Icon className="soc-accent-text h-3.5 w-3.5" />
