@@ -19,6 +19,7 @@ from apps.personal.app import router as personal_app_router
 from backend.api import (
     alerts,
     auth,
+    copilot,
     devices,
     extension,
     incidents,
@@ -128,6 +129,7 @@ async def security_and_telemetry_middleware(request: Request, call_next):
 
 for router in (
     auth.router,
+    copilot.router,
     users.router,
     organizations.router,
     devices.router,

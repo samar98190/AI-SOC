@@ -6,10 +6,12 @@ import { ProtectedRoute } from './auth/ProtectedRoute';
 import { Navbar } from './components/common/Navbar';
 import { Sidebar } from './components/common/Sidebar';
 import { NotificationPopup } from './components/alerts/NotificationPopup';
+import { CopilotDrawer } from './components/copilot/CopilotDrawer';
 import { Ambient3DBackdrop } from './components/visuals/Ambient3DBackdrop';
 import { connectAlertSocket, LiveAlertMessage } from './services/websocket';
 import { MainDashboard } from './dashboards/MainDashboard';
 import { SOCOverview } from './dashboards/SOCOverview';
+import { Copilot } from './pages/common/Copilot';
 import { Login } from './pages/auth/Login';
 import { Register } from './pages/auth/Register';
 import { ForgotPassword } from './pages/auth/ForgotPassword';
@@ -44,6 +46,7 @@ const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
         <main className="flex-1 overflow-y-auto p-6">{children}</main>
       </div>
       <NotificationPopup item={liveAlert} onDismiss={() => setLiveAlert(null)} />
+      <CopilotDrawer />
     </div>
   );
 };
@@ -62,6 +65,14 @@ export const App: React.FC = () => (
           element={
             <ProtectedRoute>
               <MainDashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/copilot"
+          element={
+            <ProtectedRoute>
+              <AppShell><Copilot /></AppShell>
             </ProtectedRoute>
           }
         />

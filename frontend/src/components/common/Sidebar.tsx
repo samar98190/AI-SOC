@@ -3,6 +3,7 @@ import { NavLink } from 'react-router-dom';
 import {
   Activity,
   AlertTriangle,
+  Bot,
   Building2,
   FileSearch,
   History,
@@ -24,6 +25,7 @@ export const Sidebar: React.FC = () => {
 
   const personalLinks = [
     { to: '/personal', label: 'Personal Dashboard', icon: LayoutDashboard },
+    { to: '/copilot', label: 'AI SOC Copilot', icon: Bot },
     { to: '/personal/url-scanner', label: 'URL & Phishing Scanner', icon: Link2 },
     { to: '/personal/file-scanner', label: 'Malware File Scanner', icon: FileSearch },
     { to: '/personal/alerts', label: 'Security Alerts', icon: AlertTriangle },
@@ -33,6 +35,7 @@ export const Sidebar: React.FC = () => {
   const enterpriseLinks = [
     { to: '/enterprise', label: 'Enterprise Dashboard', icon: LayoutDashboard },
     { to: '/soc', label: 'SOC Console', icon: Activity },
+    { to: '/copilot', label: 'AI SOC Copilot', icon: Bot },
     { to: '/enterprise/alerts', label: 'Alerts', icon: AlertTriangle },
     { to: '/enterprise/incidents', label: 'Incidents', icon: ShieldAlert },
     { to: '/enterprise/investigation', label: 'AI Investigation', icon: SearchCode },
