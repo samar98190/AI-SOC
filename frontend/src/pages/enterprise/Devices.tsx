@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Server } from 'lucide-react';
+import { Plus, RotateCcw, Server, ShieldOff } from 'lucide-react';
 import { api } from '../../services/api';
 import { Badge } from '../../components/UI/Badge';
 import { Button } from '../../components/UI/Button';
@@ -43,6 +43,12 @@ export const Devices: React.FC = () => {
     setHostname('');
     setIpAddress('');
     setOpenAdd(false);
+    load();
+  };
+
+  const toggleQuarantine = async (d: DeviceRow) => {
+    const endpoint = d.status === 'quarantined' ? `/api/soar/devices/${d.id}/restore` : `/api/soar/devices/${d.id}/quarantine`;
+    await api.post(endpoint, {});
     load();
   };
 
@@ -92,7 +98,7 @@ export const Devices: React.FC = () => {
             key={d.id}
             title={d.hostname}
             subtitle={d.os_type}
-            action={<Badge label={d.status === 'at_risk' ? 'HIGH' : 'SAFE'} />}
+            action={<Badge label={d.status === 'quarantined' ? 'CRITICAL' : d.status === 'at_risk' ? 'HIGH' : 'SAFE'} />}
           >
             <div className="space-y-3 text-xs text-slate-300">
               <div className="flex items-center justify-between rounded-xl bg-black/40 px-3 py-2">
@@ -101,7 +107,7 @@ export const Devices: React.FC = () => {
               </div>
               <div>
                 <div className="mb-1 flex justify-between text-[11px] text-slate-400">
-                  <span>Host Risk Score</span>
+                  <span>Host Risk Score ({d.status})</span>
                   <span className="font-mono text-white">{d.risk_score}/100</span>
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
@@ -114,6 +120,23 @@ export const Devices: React.FC = () => {
                   />
                 </div>
               </div>
+              <Button
+                size="sm"
+                variant={d.status === 'quarantined' ? 'secondary' : 'primary'}
+                onClick={() => toggleQuarantine(d)}
+              >
+                {d.status === 'quarantined' ? (
+                  <>
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>Restore Host</span>
+                  </>
+                ) : (
+                  <>
+                    <ShieldOff className="h-3.5 w-3.5" />
+                    <span>Quarantine Host</span>
+                  </>
+                )}
+              </Button>
             </div>
           </Card>
         ))}

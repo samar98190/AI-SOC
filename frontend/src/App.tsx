@@ -27,6 +27,9 @@ import { Devices } from './pages/enterprise/Devices';
 import { Alerts } from './pages/enterprise/Alerts';
 import { Incidents } from './pages/enterprise/Incidents';
 import { Investigation } from './pages/enterprise/Investigation';
+import { LiveIngestion } from './pages/enterprise/LiveIngestion';
+import { ResearchEvaluation } from './pages/enterprise/ResearchEvaluation';
+import { SoarResponse } from './pages/enterprise/SoarResponse';
 
 const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user } = useAuth();
@@ -155,6 +158,30 @@ export const App: React.FC = () => (
           element={
             <ProtectedRoute allowedRoles={['SUPER_ADMIN', 'ORGANIZATION_ADMIN', 'SECURITY_ANALYST']}>
               <AppShell><Investigation /></AppShell>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/enterprise/soar"
+          element={
+            <ProtectedRoute allowedRoles={['SUPER_ADMIN', 'ORGANIZATION_ADMIN', 'SECURITY_ANALYST']}>
+              <AppShell><SoarResponse /></AppShell>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/enterprise/ingestion"
+          element={
+            <ProtectedRoute allowedRoles={['SUPER_ADMIN', 'ORGANIZATION_ADMIN', 'SECURITY_ANALYST']}>
+              <AppShell><LiveIngestion /></AppShell>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/enterprise/evaluation"
+          element={
+            <ProtectedRoute allowedRoles={['SUPER_ADMIN', 'ORGANIZATION_ADMIN', 'SECURITY_ANALYST']}>
+              <AppShell><ResearchEvaluation /></AppShell>
             </ProtectedRoute>
           }
         />

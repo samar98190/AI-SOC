@@ -3,16 +3,19 @@ import { NavLink } from 'react-router-dom';
 import {
   Activity,
   AlertTriangle,
+  BarChart3,
   Bot,
   Building2,
   FileSearch,
   History,
   LayoutDashboard,
   Link2,
+  Radio,
   SearchCode,
   Server,
   ShieldAlert,
   Users as UsersIcon,
+  Zap,
 } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
 
@@ -39,6 +42,9 @@ export const Sidebar: React.FC = () => {
     { to: '/enterprise/alerts', label: 'Alerts', icon: AlertTriangle },
     { to: '/enterprise/incidents', label: 'Incidents', icon: ShieldAlert },
     { to: '/enterprise/investigation', label: 'AI Investigation', icon: SearchCode },
+    { to: '/enterprise/soar', label: 'SOAR Playbooks', icon: Zap },
+    { to: '/enterprise/ingestion', label: 'Live Log & Sim', icon: Radio },
+    { to: '/enterprise/evaluation', label: 'AI Research & XAI', icon: BarChart3 },
     { to: '/enterprise/devices', label: 'Devices', icon: Server },
     ...(isAdmin
       ? [
