@@ -10,6 +10,7 @@ import {
   History,
   LayoutDashboard,
   Link2,
+  Radar,
   Radio,
   SearchCode,
   Server,
@@ -28,6 +29,7 @@ export const Sidebar: React.FC = () => {
 
   const personalLinks = [
     { to: '/personal', label: 'Personal Dashboard', icon: LayoutDashboard },
+    { to: '/watchdog', label: 'Auto Watchdog', icon: Radar },
     { to: '/copilot', label: 'AI SOC Copilot', icon: Bot },
     { to: '/personal/url-scanner', label: 'URL & Phishing Scanner', icon: Link2 },
     { to: '/personal/file-scanner', label: 'Malware File Scanner', icon: FileSearch },
@@ -38,6 +40,7 @@ export const Sidebar: React.FC = () => {
   const enterpriseLinks = [
     { to: '/enterprise', label: 'Enterprise Dashboard', icon: LayoutDashboard },
     { to: '/soc', label: 'SOC Console', icon: Activity },
+    { to: '/watchdog', label: 'Auto Watchdog', icon: Radar },
     { to: '/copilot', label: 'AI SOC Copilot', icon: Bot },
     { to: '/enterprise/alerts', label: 'Alerts', icon: AlertTriangle },
     { to: '/enterprise/incidents', label: 'Incidents', icon: ShieldAlert },

@@ -12,6 +12,7 @@ import { connectAlertSocket, LiveAlertMessage } from './services/websocket';
 import { MainDashboard } from './dashboards/MainDashboard';
 import { SOCOverview } from './dashboards/SOCOverview';
 import { Copilot } from './pages/common/Copilot';
+import { WatchdogMonitor } from './pages/common/WatchdogMonitor';
 import { Login } from './pages/auth/Login';
 import { Register } from './pages/auth/Register';
 import { ForgotPassword } from './pages/auth/ForgotPassword';
@@ -37,7 +38,12 @@ const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 
   useEffect(() => {
     if (!user) return;
-    return connectAlertSocket((msg) => setLiveAlert(msg));
+    return connectAlertSocket((msg) => {
+      setLiveAlert(msg);
+      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        new Notification(`AI-SOC [${msg.severity}] ${msg.title}`, { body: msg.message });
+      }
+    });
   }, [user]);
 
   return (
@@ -76,6 +82,14 @@ export const App: React.FC = () => (
           element={
             <ProtectedRoute>
               <AppShell><Copilot /></AppShell>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/watchdog"
+          element={
+            <ProtectedRoute>
+              <AppShell><WatchdogMonitor /></AppShell>
             </ProtectedRoute>
           }
         />

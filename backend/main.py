@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 from contextlib import asynccontextmanager
@@ -33,6 +34,7 @@ from backend.api import (
     soar,
     telemetry,
     users,
+    watchdog,
 )
 from backend.auth.authorization import get_current_user
 from backend.auth.rbac import PERSONAL_ROLES, Role
@@ -41,6 +43,7 @@ from backend.auth.tokens import decode_access_token
 from backend.database.database import SessionLocal, get_db, init_db
 from backend.database.models import Alert, Device, Incident, ScanRecord, User
 from backend.services.notification_service import ws_manager
+from backend.services.watchdog_service import watchdog_background_loop
 from threat_intelligence.feeds.feed_manager import init_ti_cache
 
 load_dotenv()
@@ -56,7 +59,15 @@ async def lifespan(_: FastAPI):
         from scripts.seed_database import seed
 
         seed()
-    yield
+    bg_task = asyncio.create_task(watchdog_background_loop())
+    try:
+        yield
+    finally:
+        bg_task.cancel()
+        try:
+            await bg_task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(
@@ -137,6 +148,7 @@ for router in (
     ingestion_api.router,
     soar.router,
     users.router,
+    watchdog.router,
     organizations.router,
     devices.router,
     extension.router,
